@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phishing Link Checker</title>
+<meta name="description" content="Paste a suspicious link and see, in plain words, what is wrong with it. The link is never opened or sent anywhere.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2304080c'/%3E%3Cpath d='M19 6v13a5 5 0 0 1-10 0v-3l4 3' fill='none' stroke='%2300ff9c' stroke-width='3'/%3E%3C/svg%3E">
+<style>
+:root{--bg:#04080c;--panel:#0a141a;--line:#1c3a38;--text:#e2f5ec;--dim:#8fb0a8;--green:#00ff9c;--amber:#ffc24b;--red:#ff6b7a;--cyan:#4fe3ff;color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--text);font:17px/1.55 system-ui,"Segoe UI",sans-serif}
+main{max-width:760px;margin:auto;padding:56px 20px 30px}
+h1,button,input,.mono{font-family:ui-monospace,"Cascadia Code",Consolas,Menlo,monospace}
+h1{font-size:clamp(28px,6vw,46px);line-height:1.12;letter-spacing:-1px}
+.lead{color:var(--dim);font-size:19px;margin:14px 0 26px}
+form{display:flex;gap:10px;flex-wrap:wrap}
+input{flex:1 1 300px;min-width:0;font-size:17px;padding:15px;color:var(--text);background:var(--panel);border:1px solid #2f6b5c;border-radius:10px}
+button{font-size:16px;padding:12px 20px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--text);cursor:pointer}
+button:hover{border-color:var(--green)}
+form button{background:var(--green);border-color:var(--green);color:#00160d;font-weight:700}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.try{margin-top:16px;color:var(--dim);font-size:15px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.try button{font-size:13px;padding:6px 10px}
+#error{color:var(--red);margin-top:16px}
+#result{margin-top:34px}
+.verdict{font-size:26px;line-height:1.25}
+.danger{color:var(--red)}.careful{color:var(--amber)}.clear{color:var(--green)}
+.owner{margin:16px 0 22px;padding:16px;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere;font-size:18px}
+.owner b{color:var(--cyan)}.owner span{color:var(--dim)}.owner p{font:15px/1.5 system-ui,sans-serif;color:var(--dim);margin-top:8px}
+ul{list-style:none;padding:0}
+li{padding:15px 0;border-top:1px solid var(--line)}
+li h2{font-size:18px;display:flex;gap:10px}
+li h2::before{content:"";flex:none;width:11px;height:11px;border-radius:50%;margin-top:8px;background:currentColor}
+li.high h2::before{color:var(--red)}li.medium h2::before{color:var(--amber)}li.low h2::before{color:var(--dim)}
+li p{color:var(--dim);margin:4px 0 0 21px;overflow-wrap:anywhere}
+.next{margin:22px 0;padding-top:18px;border-top:1px solid var(--line)}
+footer{max-width:760px;margin:auto;padding:24px 20px 44px;color:var(--dim);font-size:14px}
+footer p+p{margin-top:8px}a{color:var(--cyan)}
+</style>
+</head>
+<body>
+<main>
+<h1>Is this link a trap?</h1>
+<p class="lead">Paste a link from a message or email. You get a plain answer and the reasons. The link is never opened, and nothing leaves your device.</p>
+<form id="form"><input id="link" aria-label="Link to check" placeholder="Paste the link here" autocomplete="off" autocapitalize="off" spellcheck="false"><button>Check</button></form>
+<div class="try">Examples: <button>paypal.com.account-check.top</button><button>rnicrosoft.com/login</button><button>https://www.wikipedia.org</button></div>
+<p id="error" role="alert"></p>
+<section id="result" aria-live="polite"></section>
+</main>
+<footer>
+<p>This tool reads the address only. It cannot see the page, and a new scam on a normal-looking address will pass. No warning signs does not mean safe.</p>
+<p><a href="https://github.com/0xjbr/phishing-link-checker">Source code</a></p>
+<p>Programmed by Saud Aljabri · © 2026</p>
+</footer>
+<script>
+/*ENGINE*/
+const $ = id => document.getElementById(id);
+function el(tag, props = {}, ...children) { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; }
+const VERDICTS = {
+  danger: ['Do not open it', 'Delete the message. If it claims to be from a company, open their app or type their address yourself.'],
+  careful: ['Be careful', 'Ask the sender through another channel, such as a phone call. Do not enter a password, code or card.'],
+  clear: ['No warning signs in the address', 'Still ask yourself: was I expecting this? If not, open the site yourself instead of using the link.'],
+};
+function check() {
+  $('error').textContent = '';
+  $('result').replaceChildren();
+  let r;
+  try { r = analyze($('link').value); } catch (error) { $('error').textContent = error.message; return; }
+  const [title, advice] = VERDICTS[r.verdict];
+  const out = [el('p', {className: 'verdict mono ' + r.verdict, textContent: title})];
+  if (r.host) {
+    const front = r.host.slice(0, r.host.length - r.owned.length);
+    out.push(el('div', {className: 'owner mono'}, el('span', {textContent: front}), el('b', {textContent: r.owned}), el('p', {textContent: 'The highlighted part is the real owner of the link. Anything before it can say whatever the sender wants.'})));
+  }
+  if (r.findings.length) out.push(el('ul', {}, ...r.findings.map(f => el('li', {className: f.level}, el('h2', {textContent: f.title}), el('p', {textContent: f.why})))));
+  out.push(el('p', {className: 'next', textContent: 'What to do: ' + advice}));
+  const copy = el('button', {textContent: 'Copy a safe version to report it'});
+  copy.onclick = async () => { try { await navigator.clipboard.writeText(r.safe); copy.textContent = 'Copied. It cannot be clicked.'; } catch { copy.textContent = r.safe; } };
+  out.push(copy);
+  $('result').append(...out);
+}
+$('form').onsubmit = event => { event.preventDefault(); check(); };
+document.querySelectorAll('.try button').forEach(button => button.onclick = () => { $('link').value = button.textContent; check(); });
+</script>
+</body>
+</html>
